@@ -17,7 +17,6 @@ require_command tar
 TARGET_VERSION="$TARGET_SPOTIFY_VERSION"
 TARGET_RUNTIME="$TARGET_SPOTIFY_RUNTIME"
 TARGET_REF="$TARGET_SPOTIFY_REF"
-MESA_REF="runtime/org.freedesktop.Platform.GL.default/x86_64/24.08"
 RELEASE_TAG="spotify-1.2.52.442"
 REPO_ARCHIVE_NAME="spotify-1.2.52.442-repo.tar.gz"
 REMOTE_NAME="spotify-legacy"
@@ -55,8 +54,8 @@ mesa_version_is_compatible() {
     local minor
 
     [[ "$version" =~ ^([0-9]+)\.([0-9]+)(\.|$) ]] || return 1
-    major="${BASH_REMATCH[1]>"
-    minor="${BASH_REMATCH[2]>"
+    major="${BASH_REMATCH[1]}"
+    minor="${BASH_REMATCH[2]}"
     (( major < 26 || (major == 26 && minor < 1) ))
 }
 
@@ -72,6 +71,8 @@ project_mesa_version="$(read_mesa_version --user "$MESA_REF" || true)"
 project_mesa_extra_version="$(read_mesa_version --user "$MESA_EXTRA_REF" || true)"
 project_mesa_commit="$(flatpak info --user --show-commit "$MESA_REF" 2>/dev/null || true)"
 project_mesa_extra_commit="$(flatpak info --user --show-commit "$MESA_EXTRA_REF" 2>/dev/null || true)"
+remote_gl_commit=""
+remote_extra_commit=""
 
 if [[ -n "$project_mesa_commit" && -n "$project_mesa_extra_commit" &&
       "$project_mesa_version" == "$project_mesa_extra_version" ]] &&
