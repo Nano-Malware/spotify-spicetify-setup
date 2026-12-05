@@ -12,7 +12,7 @@ No sudo or administrator access is needed on the user's machine. The separate Gi
 
 1. Checks the host OS/architecture and revalidates the selected storage location on every launch. Fresh installations fall back to `$HOME/.local/share/spotify-spicetify` when the preferred location has under 5 GiB free; an existing pinned installation is kept in place and warned about rather than silently split across two locations.
 2. Downloads and installs Spotify **1.2.52.442** from a checksum-verified Flatpak repository archive built from the historical official Flathub packaging recipe.
-3. Installs the Freedesktop **24.08** runtime into the project-owned user installation. For graphics, it requires the exact system Flatpak Mesa **25.2.6** `24.08` and `24.08extra` deployments, re-exports their installed files and metadata into temporary local runtime bundles, and pins the resulting commits in the project installation. It does not download the newer incompatible Flathub Mesa branch or modify system Flatpak. A host without those exact Mesa deployments cannot complete this legacy graphics setup.
+3. Installs the Freedesktop **24.08** runtime into the project-owned user installation. For graphics, it first reuses a matching, compatible Mesa 25.x `24.08`/`24.08extra` pair from the system Flatpak installation by re-exporting its deployment files into temporary local bundles. If no compatible system pair exists, it checks the exact fully qualified Flathub refs and installs them noninteractively. Mesa 26.1 or newer is rejected for the older AMD DRM 3.42 target. The system Flatpak installation is never modified.
 4. Verifies the Spotify version, runtime, and Mesa version, then masks the Spotify app and Mesa extension to avoid incompatible automatic updates.
 5. Installs or verifies the official Spicetify CLI **2.46.7**. The Linux release archive is fetched from the matching upstream release tag, verified against its pinned SHA-256 digest, and the installed CLI version is checked after installation.
 6. Configures Spicetify to use the project-owned Spotify files and the existing home-directory Spotify preferences. It disables the CLI's optional update check to avoid an unnecessary GitHub API request.
@@ -39,7 +39,7 @@ cd spotify-spicetify-setup
 
 `install.sh` remains a backwards-compatible alias for `launch.sh`.
 
-The first installation downloads the old Spotify build and 24.08 runtime. The Mesa 25.2.6 extensions are exported from the matching system Flatpak installation when those exact commits are present. It may take several minutes and uses several gigabytes in the selected storage location.
+The first installation downloads the old Spotify build and 24.08 runtime. A compatible system Mesa pair is exported when available; otherwise the installer checks and installs the exact Flathub 24.08 GL and GL-extra refs, then verifies both versions and commits. It may take several minutes and uses several gigabytes in the selected storage location.
 
 The historical Flatpak repository archive is built and published by this repository's GitHub Actions workflow. Normal users do **not** need GitHub CLI or a GitHub account. The installer downloads the published archive automatically. You can check its publication status on the [Spotify 1.2.52.442 release page](https://github.com/Nano-Malware/spotify-spicetify-setup/releases/tag/spotify-1.2.52.442). If the release is not published yet, the installer stops safely instead of falling back to the current Spotify build.
 
