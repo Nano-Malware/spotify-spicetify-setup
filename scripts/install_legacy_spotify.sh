@@ -42,7 +42,7 @@ if ! flatpak remotes --user --columns=name | grep -Fxq flathub; then
     flatpak remote-add --user --if-not-exists flathub "$FLATHUB_URL"
 fi
 
-# Use fully qualified refs so Flatpak resolves only these exact runtime branches.
+# Use full refs so Flatpak resolves only these runtime branches.
 MESA_REF="runtime/org.freedesktop.Platform.GL.default/x86_64/24.08"
 MESA_EXTRA_REF="runtime/org.freedesktop.Platform.GL.default/x86_64/24.08extra"
 MESA_PIN_FILE="$SETUP_DIR/.mesa-24.08-pinned"
@@ -54,86 +54,119 @@ mesa_version_is_compatible() {
     local major
     local minor
 
-    [[ "$version" =~ ^[0-9]+\.[0-9]+(\.|$) ]] || return 1
-    read -r major minor <<< "$(printf '%s\n' "$version" | awk -F. '{print $1, $2}')"
+    [[ "$version" =~ ^([0-9]+)\.([0-9]+)(\.|$) ]] || return 1
+    major="${BASH_REMATCH[1]>"
+    minor="${BASH_REMATCH[2]>"
     (( major < 26 || (major == 26 && minor < 1) ))
 }
 
-project_mesa_version="$(flatpak info --user "$MESA_REF" 2>/dev/null |
-    awk -F': ' '/^[[:space:]]*Version:/ {print $2; exit}' || true)"
-project_mesa_extra_version="$(flatpak info --user "$MESA_EXTRA_REF" 2>/dev/null |
-    awk -F': ' '/^[[:space:]]*Version:/ {print $2; exit}' || true)"
+read_mesa_version() {
+    local scope="$1"
+    local ref="$2"
+
+    flatpak info "$scope" "$ref" 2>/dev/null |
+        awk -F': ' '/^[[:space:]]*Version:/ {print $2; exit}'
+}
+
+project_mesa_version="$(read_mesa_version --user "$MESA_REF" || true)"
+project_mesa_extra_version="$(read_mesa_version --user "$MESA_EXTRA_REF" || true)"
 project_mesa_commit="$(flatpak info --user --show-commit "$MESA_REF" 2>/dev/null || true)"
 project_mesa_extra_commit="$(flatpak info --user --show-commit "$MESA_EXTRA_REF" 2>/dev/null || true)"
 
 if [[ -n "$project_mesa_commit" && -n "$project_mesa_extra_commit" &&
       "$project_mesa_version" == "$project_mesa_extra_version" ]] &&
    mesa_version_is_compatible "$project_mesa_version"; then
-    info "Found compatible project-owned Mesa $project_mesa_version already installed."
+    info "Found compatible project-owned Mesa $project_mesa_version."
 else
-    info "Checking Flathub for the exact Mesa 24.08 runtime refs."
-    remote_mesa_list="$(flatpak remote-ls --user --runtime --columns=ref,version flathub)" ||
-        die "Could not list Mesa runtimes from the project-owned Flathub remote."
-    remote_mesa_version="$(printf '%s\n' "$remote_mesa_list" |
-        awk -v ref="$MESA_REF" '$1 == ref {print $2; exit}')"
-    remote_mesa_extra_version="$(printf '%s\n' "$remote_mesa_list" |
-        awk -v ref="$MESA_EXTRA_REF" '$1 == ref {print $2; exit}')"
+    system_mesa_version="$(read_mesa_version --system "$MESA_REF" || true)"
+    system_mesa_extra_version="$(read_mesa_version --system "$MESA_EXTRA_REF" || true)"
 
-    [[ -n "$remote_mesa_version" ]] ||
-        die "Flathub does not provide the exact Mesa GL ref: $MESA_REF"
-    [[ -n "$remote_mesa_extra_version" ]] ||
-        die "Flathub does not provide the exact Mesa GL-extra ref: $MESA_EXTRA_REF"
-    [[ "$remote_mesa_version" == "$remote_mesa_extra_version" ]] ||
-        die "Flathub Mesa GL/GL-extra versions do not match: $remote_mesa_version/$remote_mesa_extra_version."
-    mesa_version_is_compatible "$remote_mesa_version" ||
-        die "Flathub offers Mesa $remote_mesa_version, which is too new for the older AMD DRM 3.42 compatibility target. Refusing to install it."
+    if [[ -n "$system_mesa_version" &&
+          "$system_mesa_version" == "$system_mesa_extra_version" ]] &&
+       mesa_version_is_compatible "$system_mesa_version"; then
+        system_mesa_location="$(flatpak --system info --show-location "$MESA_REF" 2>/dev/null || true)"
+        system_mesa_extra_location="$(flatpak --system info --show-location "$MESA_EXTRA_REF" 2>/dev/null || true)"
+        [[ -n "$system_mesa_location" && -d "$system_mesa_location/files" && -f "$system_mesa_location/metadata" ]] ||
+            die "Could not read the compatible system Mesa GL deployment."
+        [[ -n "$system_mesa_extra_location" && -d "$system_mesa_extra_location/files" && -f "$system_mesa_extra_location/metadata" ]] ||
+            die "Could not read the compatible system Mesa GL-extra deployment."
 
-    remote_mesa_commit="$(flatpak remote-info --user --show-commit flathub "$MESA_REF" 2>/dev/null || true)"
-    remote_mesa_extra_commit="$(flatpak remote-info --user --show-commit flathub "$MESA_EXTRA_REF" 2>/dev/null || true)"
-    [[ -n "$remote_mesa_commit" && -n "$remote_mesa_extra_commit" ]] ||
-        die "Could not resolve both exact Mesa refs from Flathub. No package selection will be requested."
+        MESA_EXPORT_REPO="$TMP_DIR/mesa-export-repo"
+        mesa_bundle="$TMP_DIR/mesa-24.08.flatpak"
+        mesa_extra_bundle="$TMP_DIR/mesa-24.08extra.flatpak"
+        info "Copying compatible system Mesa $system_mesa_version into the project-owned installation."
 
-    flatpak mask --user --remove "$MESA_REF" >/dev/null 2>&1 || true
-    flatpak mask --user --remove "$MESA_EXTRA_REF" >/dev/null 2>&1 || true
-    if flatpak info --user "$MESA_REF" >/dev/null 2>&1; then
-        info "Replacing the incomplete or incompatible project-owned Mesa GL extension."
-        flatpak uninstall --user --noninteractive --assumeyes "$MESA_REF"
+        mesa_export_output="$(run_with_progress "Exporting Mesa GL deployment" flatpak build-export --runtime --files=files --arch=x86_64 \
+            --collection-id=org.flathub.Stable "$MESA_EXPORT_REPO" "$system_mesa_location" 24.08)"
+        mesa_export_commit="$(printf '%s\n' "$mesa_export_output" |
+            awk -F': ' '/^[[:space:]]*Commit:/ {print $2; exit}')"
+        [[ -n "$mesa_export_commit" ]] || die "Could not verify the exported Mesa GL commit."
+
+        mesa_extra_export_output="$(run_with_progress "Exporting Mesa GL-extra deployment" flatpak build-export --runtime --files=files --arch=x86_64 \
+            --collection-id=org.flathub.Stable "$MESA_EXPORT_REPO" "$system_mesa_extra_location" 24.08extra)"
+        mesa_extra_export_commit="$(printf '%s\n' "$mesa_extra_export_output" |
+            awk -F': ' '/^[[:space:]]*Commit:/ {print $2; exit}')"
+        [[ -n "$mesa_extra_export_commit" ]] || die "Could not verify the exported Mesa GL-extra commit."
+
+        run_with_progress "Generating local Mesa repository" flatpak build-update-repo "$MESA_EXPORT_REPO"
+        run_with_progress "Bundling Mesa GL extension" flatpak build-bundle --runtime "$MESA_EXPORT_REPO" "$mesa_bundle" \
+            org.freedesktop.Platform.GL.default 24.08
+        run_with_progress "Bundling Mesa GL-extra extension" flatpak build-bundle --runtime "$MESA_EXPORT_REPO" "$mesa_extra_bundle" \
+            org.freedesktop.Platform.GL.default 24.08extra
+
+        flatpak mask --user --remove "$MESA_REF" >/dev/null 2>&1 || true
+        flatpak mask --user --remove "$MESA_EXTRA_REF" >/dev/null 2>&1 || true
+        if flatpak info --user "$MESA_REF" >/dev/null 2>&1; then
+            flatpak uninstall --user --noninteractive --assumeyes "$MESA_REF"
+        fi
+        if flatpak info --user "$MESA_EXTRA_REF" >/dev/null 2>&1; then
+            flatpak uninstall --user --noninteractive --assumeyes "$MESA_EXTRA_REF"
+        fi
+        run_with_progress "Installing Mesa GL extension" flatpak install --user --noninteractive --assumeyes --bundle "$mesa_bundle"
+        run_with_progress "Installing Mesa GL-extra extension" flatpak install --user --noninteractive --assumeyes --bundle "$mesa_extra_bundle"
+    else
+        info "No compatible system Mesa pair found. Checking Flathub with the exact runtime refs."
+        remote_gl_commit="$(flatpak remote-info --user --show-commit flathub "$MESA_REF" 2>/dev/null || true)"
+        remote_extra_commit="$(flatpak remote-info --user --show-commit flathub "$MESA_EXTRA_REF" 2>/dev/null || true)"
+        [[ -n "$remote_gl_commit" && -n "$remote_extra_commit" ]] ||
+            die "Flathub does not expose both exact Mesa refs. Refusing an ambiguous install."
+
+        flatpak mask --user --remove "$MESA_REF" >/dev/null 2>&1 || true
+        flatpak mask --user --remove "$MESA_EXTRA_REF" >/dev/null 2>&1 || true
+        if flatpak info --user "$MESA_REF" >/dev/null 2>&1; then
+            flatpak uninstall --user --noninteractive --assumeyes "$MESA_REF"
+        fi
+        if flatpak info --user "$MESA_EXTRA_REF" >/dev/null 2>&1; then
+            flatpak uninstall --user --noninteractive --assumeyes "$MESA_EXTRA_REF"
+        fi
+        run_with_progress "Installing Flathub Mesa GL extensions" flatpak install --user --noninteractive --assumeyes \
+            flathub "$MESA_REF" "$MESA_EXTRA_REF"
     fi
-    if flatpak info --user "$MESA_EXTRA_REF" >/dev/null 2>&1; then
-        info "Replacing the incomplete or incompatible project-owned Mesa GL-extra extension."
-        flatpak uninstall --user --noninteractive --assumeyes "$MESA_EXTRA_REF"
-    fi
 
-    info "Installing Mesa $remote_mesa_version directly into the project-owned Flatpak installation."
-    run_with_progress "Installing Mesa 24.08 GL extensions" flatpak install --user --noninteractive --assumeyes \
-        flathub "$MESA_REF" "$MESA_EXTRA_REF"
-
-    project_mesa_version="$(flatpak info --user "$MESA_REF" 2>/dev/null |
-        awk -F': ' '/^[[:space:]]*Version:/ {print $2; exit}')"
-    project_mesa_extra_version="$(flatpak info --user "$MESA_EXTRA_REF" 2>/dev/null |
-        awk -F': ' '/^[[:space:]]*Version:/ {print $2; exit}')"
+    project_mesa_version="$(read_mesa_version --user "$MESA_REF" || true)"
+    project_mesa_extra_version="$(read_mesa_version --user "$MESA_EXTRA_REF" || true)"
     project_mesa_commit="$(flatpak info --user --show-commit "$MESA_REF" 2>/dev/null || true)"
     project_mesa_extra_commit="$(flatpak info --user --show-commit "$MESA_EXTRA_REF" 2>/dev/null || true)"
-
-    [[ "$project_mesa_version" == "$remote_mesa_version" &&
-       "$project_mesa_extra_version" == "$remote_mesa_extra_version" ]] ||
-        die "Installed Mesa version verification failed. Expected $remote_mesa_version/$remote_mesa_extra_version; found $project_mesa_version/$project_mesa_extra_version."
-    [[ "$project_mesa_commit" == "$remote_mesa_commit" &&
-       "$project_mesa_extra_commit" == "$remote_mesa_extra_commit" ]] ||
-        die "Installed Mesa commits do not match the exact Flathub refs that were checked."
+    [[ -n "$project_mesa_commit" && -n "$project_mesa_extra_commit" ]] ||
+        die "Mesa installation did not produce both expected runtime deployments."
 fi
 
+[[ "$project_mesa_version" == "$project_mesa_extra_version" ]] ||
+    die "Mesa GL and GL-extra versions do not match: ${project_mesa_version:-missing}/${project_mesa_extra_version:-missing}."
+if ! mesa_version_is_compatible "$project_mesa_version"; then
+    if [[ "$project_mesa_commit" == "$remote_gl_commit" ]]; then
+        flatpak uninstall --user --noninteractive --assumeyes "$MESA_REF" "$MESA_EXTRA_REF" >/dev/null 2>&1 || true
+    fi
+    die "Mesa ${project_mesa_version} is too new for the older AMD DRM 3.42 compatibility target. Refusing to use it."
+fi
+
+printf '%s\n%s\n' "$project_mesa_commit" "$project_mesa_extra_commit" > "$MESA_PIN_FILE.tmp"
+mv -- "$MESA_PIN_FILE.tmp" "$MESA_PIN_FILE"
 mesa_version="$project_mesa_version"
 mesa_extra_version="$project_mesa_extra_version"
 mesa_commit="$project_mesa_commit"
 mesa_extra_commit="$project_mesa_extra_commit"
-[[ "$mesa_version" == "$mesa_extra_version" ]] ||
-    die "Mesa GL and GL-extra versions do not match: $mesa_version/$mesa_extra_version."
-mesa_version_is_compatible "$mesa_version" ||
-    die "Installed Mesa $mesa_version is outside the supported compatibility range for this older AMD GPU."
-printf '%s\n%s\n' "$mesa_commit" "$mesa_extra_commit" > "$MESA_PIN_FILE.tmp"
-mv -- "$MESA_PIN_FILE.tmp" "$MESA_PIN_FILE"
-info "Verified project-owned Mesa $mesa_version / $mesa_extra_version and recorded both exact commits."
+info "Verified project-owned Mesa $mesa_version / $mesa_extra_version and recorded both commits."
 repo_is_valid=0
 if [[ -f "$LOCAL_REPO_DIR/config" && -s "$LOCAL_REPO_DIR/summary" && -d "$LOCAL_REPO_DIR/objects" ]]; then
     repo_is_valid=1
