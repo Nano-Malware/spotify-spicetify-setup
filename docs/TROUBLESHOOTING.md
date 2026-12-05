@@ -6,11 +6,11 @@ The launcher installs this combination in the project-owned Flatpak user install
 
 - Spotify: `1.2.52.442.g01893f92`
 - Freedesktop runtime: `org.freedesktop.Platform/x86_64/24.08`
-- Mesa extensions: `org.freedesktop.Platform.GL.default//24.08` and `org.freedesktop.Platform.GL.default//24.08extra`, both pinned to Mesa `25.2.6`
+- Mesa extensions: `org.freedesktop.Platform.GL.default//24.08` and `org.freedesktop.Platform.GL.default//24.08extra`, installed as a matching compatible Mesa 25.x pair and pinned to the deployed commits
 
 This is the combination previously reported to run smoothly on the older PC with Linux kernel 5.15 and AMD DRM 3.42. The 24.08 Mesa branch is selected instead of the newer 25.08 branch that delivered Mesa 26.2.x on the affected machine.
 
-The historical Flatpak OSTree repository archive is built by GitHub Actions from the original Flathub packaging source. Installation also requires the exact Mesa 25.2.6 GL and GL-extra commits to be present in the system Flatpak installation so the project can export them into its user installation; hosts without those deployments cannot use this pinned graphics setup. A single-file `.flatpak` bundle cannot carry the detached metadata this app needs for its Flatpak extra-data source. The repository archive retains that metadata. The proprietary Spotify payload is not hosted in this repository: Flatpak obtains it from the original Snapcraft URL and checks the SHA-256 recorded in the historical Flathub recipe.
+The historical Flatpak OSTree repository archive is built by GitHub Actions from the original Flathub packaging source. For Mesa, the installer reuses a matching compatible system pair when available; otherwise it resolves the exact fully qualified Flathub GL and GL-extra refs and installs them noninteractively. It rejects Mesa 26.1 or newer for the older AMD DRM 3.42 target. A single-file `.flatpak` bundle cannot carry the detached metadata this app needs for its Flatpak extra-data source. The repository archive retains that metadata. The proprietary Spotify payload is not hosted in this repository: Flatpak obtains it from the original Snapcraft URL and checks the SHA-256 recorded in the historical Flathub recipe.
 
 > **Security/support warning:** Freedesktop 24.08 reached end of life in September 2026. It no longer receives normal security updates. This project intentionally pins it for compatibility with older graphics hardware; use a currently supported runtime instead when security maintenance is more important than reproducing this older graphics stack.
 
@@ -25,7 +25,7 @@ bash ./scripts/install_legacy_spotify.sh
 The script:
 
 1. Uses the `FLATPAK_USER_DIR` selected by `.setup-dir` (Goinfre by default).
-2. Installs Freedesktop 24.08 into that user installation. It checks the system Flatpak installation for the exact Mesa 25.2.6 GL and GL-extra commits, re-exports the installed system Mesa deployment files and metadata as temporary local Flatpak runtime bundles, then installs and pins the resulting commits in the project-owned user installation. It does not modify the system Flathub remote and refuses to use a newer Mesa build.
+2. Installs Freedesktop 24.08 into that user installation. For Mesa, it re-exports a matching compatible system GL/GL-extra pair when available. Otherwise, it checks Flathub using fully qualified runtime refs (`runtime/org.freedesktop.Platform.GL.default/x86_64/24.08` and `runtime/org.freedesktop.Platform.GL.default/x86_64/24.08extra`) and installs them noninteractively. It verifies the installed versions and commits, rejects Mesa 26.1 or newer for AMD DRM 3.42, and masks the deployed refs.
 3. Downloads the release repository archive over HTTPS and checks it against the SHA-256 digest pinned in `scripts/common.sh`.
 4. Validates the archive paths, then extracts the repository into the project-owned setup directory.
 5. Registers a project-specific per-user Flatpak remote and verifies that the app's extra-data metadata is present.
@@ -50,7 +50,7 @@ flatpak info --user org.freedesktop.Platform.GL.default//24.08
 flatpak --gl-drivers
 ```
 
-Expected Spotify version is `1.2.52.442.g01893f92`; expected runtime is `org.freedesktop.Platform/x86_64/24.08`. The 24.08 Mesa extension should be a Mesa 25.x build, not Mesa 26.1 or newer on an AMD DRM 3.42 kernel.
+Expected Spotify version is `1.2.52.442.g01893f92`; expected runtime is `org.freedesktop.Platform/x86_64/24.08`. For the older AMD DRM 3.42 target, the 24.08 Mesa GL and GL-extra extensions must have matching Mesa 25.x versions; Mesa 26.1 or newer is rejected.
 
 ## Useful launch details
 
