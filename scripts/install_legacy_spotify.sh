@@ -150,10 +150,20 @@ else
     project_mesa_extra_commit="$(flatpak info --user --show-commit "$MESA_EXTRA_REF" 2>/dev/null || true)"
     [[ -n "$project_mesa_commit" && -n "$project_mesa_extra_commit" ]] ||
         die "Mesa installation did not produce both expected runtime deployments."
+    if [[ -n "$remote_gl_commit" &&
+          ( "$project_mesa_commit" != "$remote_gl_commit" ||
+            "$project_mesa_extra_commit" != "$remote_extra_commit" ) ]]; then
+        flatpak uninstall --user --noninteractive --assumeyes "$MESA_REF" "$MESA_EXTRA_REF" >/dev/null 2>&1 || true
+        die "The Flathub Mesa refs changed during installation. Rerun the launcher to resolve them again."
+    fi
 fi
 
-[[ "$project_mesa_version" == "$project_mesa_extra_version" ]] ||
+if [[ "$project_mesa_version" != "$project_mesa_extra_version" ]]; then
+    if [[ -n "$remote_gl_commit" ]]; then
+        flatpak uninstall --user --noninteractive --assumeyes "$MESA_REF" "$MESA_EXTRA_REF" >/dev/null 2>&1 || true
+    fi
     die "Mesa GL and GL-extra versions do not match: ${project_mesa_version:-missing}/${project_mesa_extra_version:-missing}."
+fi
 if ! mesa_version_is_compatible "$project_mesa_version"; then
     if [[ "$project_mesa_commit" == "$remote_gl_commit" ]]; then
         flatpak uninstall --user --noninteractive --assumeyes "$MESA_REF" "$MESA_EXTRA_REF" >/dev/null 2>&1 || true
