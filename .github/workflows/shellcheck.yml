@@ -15,19 +15,10 @@ jobs:
           sudo apt-get install --yes shellcheck
       - name: Check Bash syntax
         run: |
-          find . -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
+          bash -n launch.sh
+          bash -n tests/single_file_smoke.sh
       - name: ShellCheck
         run: |
-          find . -type f -name '*.sh' -print0 | xargs -0 -r shellcheck --severity=warning
-      - name: Simulate first-run remote repair
-        run: bash tests/simulate_spicetify_recovery.sh
-      - name: Simulate Mesa fallback on a fresh PC
-        run: bash tests/simulate_mesa_fallback.sh
-      - name: Simulate Marketplace extraction without unzip
-        run: bash tests/simulate_extract_zip.sh
-      - name: Simulate launcher first-run flow
-        run: bash tests/simulate_launch_first_run.sh
-      - name: Simulate storage fallback behavior
-        run: bash tests/simulate_detect_storage.sh
-      - name: Simulate Spotify cache cleanup
-        run: bash tests/simulate_spotify_cache_cleanup.sh
+          shellcheck --severity=warning launch.sh tests/single_file_smoke.sh
+      - name: Test the single-file launcher
+        run: bash tests/single_file_smoke.sh
