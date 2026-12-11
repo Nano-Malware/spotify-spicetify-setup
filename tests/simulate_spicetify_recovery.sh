@@ -17,6 +17,7 @@ mkdir -p "$PROJECT_DIR/scripts" "$SETUP_DIR/bin" \
 cp "$ROOT_DIR/scripts/common.sh" "$PROJECT_DIR/scripts/common.sh"
 cp "$ROOT_DIR/scripts/install_legacy_spotify.sh" "$PROJECT_DIR/scripts/install_legacy_spotify.sh"
 cp "$ROOT_DIR/scripts/configure_spicetify.sh" "$PROJECT_DIR/scripts/configure_spicetify.sh"
+cp "$ROOT_DIR/scripts/extract_zip.sh" "$PROJECT_DIR/scripts/extract_zip.sh"
 printf '%s\n' "$SETUP_DIR" > "$PROJECT_DIR/.setup-dir"
 printf '%s\n' 'repo-config' > "$SETUP_DIR/spotify-flatpak-repo/config"
 printf '%s\n' 'repo-summary' > "$SETUP_DIR/spotify-flatpak-repo/summary"
