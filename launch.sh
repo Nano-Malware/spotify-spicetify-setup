@@ -26,7 +26,6 @@ cleanup_temp_dirs() {
 
 # shellcheck disable=SC2034,SC2154
 set -Eeuo pipefail
-trap 'rc=$?; printf "[ERROR] %s:%s: command failed (exit %s): %s\\n" "${BASH_SOURCE[0]}" "$LINENO" "$rc" "$BASH_COMMAND" >&2' ERR
 
 # Flatpak info/version output is localized; parsing it must be deterministic.
 
