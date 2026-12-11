@@ -175,8 +175,6 @@ printf '%s\n%s\n' "$project_mesa_commit" "$project_mesa_extra_commit" > "$MESA_P
 mv -- "$MESA_PIN_FILE.tmp" "$MESA_PIN_FILE"
 mesa_version="$project_mesa_version"
 mesa_extra_version="$project_mesa_extra_version"
-mesa_commit="$project_mesa_commit"
-mesa_extra_commit="$project_mesa_extra_commit"
 info "Verified project-owned Mesa $mesa_version / $mesa_extra_version and recorded both commits."
 repo_is_valid=0
 if [[ -f "$LOCAL_REPO_DIR/config" && -s "$LOCAL_REPO_DIR/summary" && -d "$LOCAL_REPO_DIR/objects" ]]; then
