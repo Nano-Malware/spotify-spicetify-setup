@@ -21,6 +21,10 @@ jobs:
           find . -type f -name '*.sh' -print0 | xargs -0 -r shellcheck --severity=warning
       - name: Simulate first-run remote repair
         run: bash tests/simulate_spicetify_recovery.sh
+      - name: Simulate Mesa fallback on a fresh PC
+        run: bash tests/simulate_mesa_fallback.sh
+      - name: Simulate Marketplace extraction without unzip
+        run: bash tests/simulate_extract_zip.sh
       - name: Simulate launcher first-run flow
         run: bash tests/simulate_launch_first_run.sh
       - name: Simulate storage fallback behavior

@@ -71,7 +71,7 @@ The historical Spotify app and Mesa extension are masked in the project-owned us
 
 ## Requirements
 
-Linux x86_64, Flatpak 1.14 or newer, curl, sha256sum, tar, awk, grep, flock, tr, tail, and at least 5 GiB free for a new installation. unzip is needed only when Marketplace must be installed. Network access to GitHub, Flathub, and Snapcraft is needed for first-time setup. This project does not install system packages or update glibc.
+Linux x86_64, Flatpak 1.14 or newer, curl, sha256sum, tar, awk, grep, flock, tr, tail, and at least 5 GiB free for a new installation. unzip or python3 is needed only when Marketplace must be installed. If unzip is unavailable, the launcher uses Python's standard ZIP library and rejects unsafe archive paths. Network access to GitHub, Flathub, and Snapcraft is needed for first-time setup. This project does not install system packages or update glibc.
 
 
 ### Download integrity note

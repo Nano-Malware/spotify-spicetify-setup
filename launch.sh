@@ -51,6 +51,36 @@ require_command grep
 exec 9>"$SETUP_DIR/.launch.lock"
 flock -n 9 || die "Another Spotify setup/launch process is already running."
 
+# Retry only a fast, failed start; a normal successful close is never relaunched.
+run_spotify() {
+    local started=$SECONDS
+    local elapsed
+    local status=0
+    local arg
+    local already_disabled=0
+
+    for arg in "$@"; do
+        [[ "$arg" == "--disable-gpu" ]] && already_disabled=1
+    done
+
+    if flatpak run --user "$APP_ID" "$@"; then
+        return 0
+    else
+        status=$?
+    fi
+    elapsed=$((SECONDS - started))
+
+    if (( elapsed < 15 )) && [[ "$already_disabled" != "1" ]]; then
+        warn "Spotify failed after $elapsed s (status $status). Retrying once with --disable-gpu."
+        if flatpak run --user "$APP_ID" --disable-gpu "$@"; then
+            return 0
+        else
+            status=$?
+        fi
+    fi
+    return "$status"
+}
+
 # Stop a local Spotify instance and recover confirmed stale shared-profile locks.
 bash "$PROJECT_DIR/scripts/recover_spotify_profile.sh"
 
@@ -79,11 +109,11 @@ else
     fi
 
     info "Opening pinned Spotify once to initialize its profile. Sign in if needed, then close Spotify; setup will continue automatically."
-    if flatpak run --user "$APP_ID" "$@"; then
+    if run_spotify "$@"; then
         :
     else
         launch_status=$?
-        die "Spotify exited with status $launch_status during first-run profile initialization. Run 'flatpak run --user $APP_ID' manually to see the Flatpak/Spotify error, fix it, then rerun ./launch.sh."
+        die "Spotify exited with status $launch_status during first-run profile initialization, including the software-rendering retry. Run 'flatpak run --user $APP_ID' manually to see the Flatpak/Spotify error, fix it, then rerun ./launch.sh."
     fi
 
     if bash "$PROJECT_DIR/scripts/configure_spicetify.sh"; then
@@ -98,4 +128,4 @@ else
 fi
 
 ok "Launching Spotify $TARGET_SPOTIFY_VERSION from the project-owned user installation."
-exec flatpak run --user "$APP_ID" "$@"
+run_spotify "$@"

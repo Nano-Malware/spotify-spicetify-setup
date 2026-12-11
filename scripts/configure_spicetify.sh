@@ -5,6 +5,8 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=scripts/common.sh
 source "$SCRIPT_DIR/common.sh"
+# shellcheck source=scripts/extract_zip.sh
+source "$SCRIPT_DIR/extract_zip.sh"
 init_paths
 
 [[ -x "$SPICETIFY_BIN" ]] || die "Spicetify CLI is missing at $SPICETIFY_BIN. Run ./launch.sh first."
@@ -75,7 +77,6 @@ MARKETPLACE_COLOR_URL="https://raw.githubusercontent.com/spicetify/marketplace/v
 if [[ ! -s "$MARKETPLACE_APP_DIR/manifest.json" || ! -s "$MARKETPLACE_APP_DIR/index.js" ]]; then
     [[ ! -e "$MARKETPLACE_APP_DIR" ]] ||
         die "Marketplace exists but is incomplete at $MARKETPLACE_APP_DIR. Refusing to overwrite it."
-    require_command unzip
     marketplace_tmp="$(mktemp -d "$SETUP_DIR/.marketplace.XXXXXX")"
     trap 'rm -rf -- "$marketplace_tmp"' EXIT
     mkdir -p "$marketplace_tmp/unpacked" "$SPICETIFY_CONFIG_DIR/CustomApps"
@@ -89,7 +90,7 @@ if [[ ! -s "$MARKETPLACE_APP_DIR/manifest.json" || ! -s "$MARKETPLACE_APP_DIR/in
     fi
     ok "Marketplace $MARKETPLACE_VERSION archive SHA-256 verified."
     run_with_progress "Extracting Spicetify Marketplace" \
-        unzip -q -o "$marketplace_tmp/marketplace.zip" -d "$marketplace_tmp/unpacked"
+        extract_zip "$marketplace_tmp/marketplace.zip" "$marketplace_tmp/unpacked"
     [[ -s "$marketplace_tmp/unpacked/marketplace-dist/manifest.json" &&
        -s "$marketplace_tmp/unpacked/marketplace-dist/index.js" ]] ||
         die "The Marketplace archive did not contain the expected application files."

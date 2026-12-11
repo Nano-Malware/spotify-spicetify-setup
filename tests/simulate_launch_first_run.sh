@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Exercise launch.sh's first-run initialization and error reporting without Flatpak.
+# Exercise first-run initialization and fast-failure GPU recovery without Flatpak.
 set -Eeuo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+ROOT_DIR="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf -- "$TMP_ROOT"' EXIT
 
@@ -14,24 +14,30 @@ setup_case() {
     cat > "$case_dir/scripts/common.sh" <<'COMMON'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+PROJECT_DIR="$(pwd -P)"
 APP_ID="com.spotify.Client"
 TARGET_SPOTIFY_VERSION="1.2.52.442.g01893f92"
 SETUP_DIR="$TEST_SETUP"
 SPICETIFY_BIN="$SETUP_DIR/bin/spicetify"
 info() { printf '[INFO] %s\n' "$*"; }
 ok() { printf '[ OK ] %s\n' "$*"; }
+warn() { printf '[WARN] %s\n' "$*" >&2; }
 die() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
 require_command() { command -v "$1" >/dev/null 2>&1 || die "Missing command: $1"; }
 init_paths() { mkdir -p "$SETUP_DIR/bin"; }
 spotify_is_installed() { return 0; }
 spotify_installed_version() { printf '%s\n' "$TARGET_SPOTIFY_VERSION"; }
 ensure_user_spotify_installed() { return 0; }
+cleanup_spotify_cache_if_low_space() { return 0; }
 COMMON
     cat > "$case_dir/scripts/detect.sh" <<'DETECT'
 #!/usr/bin/env bash
 exit 0
 DETECT
+    cat > "$case_dir/scripts/recover_spotify_profile.sh" <<'RECOVER'
+#!/usr/bin/env bash
+exit 0
+RECOVER
     cat > "$case_dir/scripts/install_legacy_spotify.sh" <<'INSTALL'
 #!/usr/bin/env bash
 exit 0
@@ -56,13 +62,16 @@ CONFIGURE
 #!/usr/bin/env bash
 set -Eeuo pipefail
 printf '%s\n' "$*" >> "$TEST_STATE/flatpak.log"
-if [[ "${1:-}" == "run" ]]; then
+if [[ "$1" == "run" ]]; then
     count=0
     [[ ! -f "$TEST_STATE/flatpak-run-count" ]] || count="$(cat "$TEST_STATE/flatpak-run-count")"
     count=$((count + 1))
     printf '%s\n' "$count" > "$TEST_STATE/flatpak-run-count"
-    if [[ "$count" == "1" && "${TEST_FIRST_RUN_STATUS:-0}" != "0" ]]; then
-        exit "$TEST_FIRST_RUN_STATUS"
+    if [[ "$count" == "$TEST_FAIL_RUN_AT" ]]; then
+        exit "$TEST_FAIL_RUN_STATUS"
+    fi
+    if [[ "$count" == "$TEST_FAIL_GPU_RUN_AT" ]]; then
+        exit "$TEST_FAIL_GPU_RUN_STATUS"
     fi
 fi
 exit 0
@@ -70,43 +79,61 @@ FLATPAK
     chmod +x "$case_dir/bin/flatpak"
 }
 
-# The first Spotify launch must produce an actionable error if Flatpak fails.
+# A quick first-run failure gets one --disable-gpu retry, then setup continues.
+GPU_DIR="$TMP_ROOT/gpu"
+GPU_SETUP="$GPU_DIR/setup"
+mkdir -p "$GPU_SETUP/bin" "$TMP_ROOT/gpu-state"
+touch "$GPU_SETUP/bin/spicetify"
+setup_case "$GPU_DIR"
+TEST_SETUP="$GPU_SETUP" TEST_STATE="$TMP_ROOT/gpu-state" \
+TEST_FAIL_RUN_AT=1 TEST_FAIL_RUN_STATUS=42 \
+TEST_FAIL_GPU_RUN_AT=0 TEST_FAIL_GPU_RUN_STATUS=43 \
+PATH="$GPU_DIR/bin:$PATH" bash "$GPU_DIR/launch.sh" >"$TMP_ROOT/gpu.log" 2>&1 || {
+    cat "$TMP_ROOT/gpu.log"
+    printf '%s\n' '[FAIL] GPU fallback did not recover the fast first-run failure.' >&2
+    exit 1
+}
+[[ "$(cat "$TMP_ROOT/gpu-state/flatpak-run-count")" == "3" ]]
+[[ "$(cat "$TMP_ROOT/gpu-state/configure-count")" == "2" ]]
+grep -Fq 'run --user com.spotify.Client --disable-gpu' "$TMP_ROOT/gpu-state/flatpak.log"
+grep -Fq 'Retrying once with --disable-gpu' "$TMP_ROOT/gpu.log"
+
+# A normal successful first-run close must not be relaunched with software rendering.
+NORMAL_DIR="$TMP_ROOT/normal"
+NORMAL_SETUP="$NORMAL_DIR/setup"
+mkdir -p "$NORMAL_SETUP/bin" "$TMP_ROOT/normal-state"
+touch "$NORMAL_SETUP/bin/spicetify"
+setup_case "$NORMAL_DIR"
+TEST_SETUP="$NORMAL_SETUP" TEST_STATE="$TMP_ROOT/normal-state" \
+TEST_FAIL_RUN_AT=0 TEST_FAIL_RUN_STATUS=42 \
+TEST_FAIL_GPU_RUN_AT=0 TEST_FAIL_GPU_RUN_STATUS=43 \
+PATH="$NORMAL_DIR/bin:$PATH" bash "$NORMAL_DIR/launch.sh" >"$TMP_ROOT/normal.log" 2>&1 || {
+    cat "$TMP_ROOT/normal.log"
+    printf '%s\n' '[FAIL] Normal first-run initialization failed.' >&2
+    exit 1
+}
+[[ "$(cat "$TMP_ROOT/normal-state/flatpak-run-count")" == "2" ]]
+if grep -Fq -- '--disable-gpu' "$TMP_ROOT/normal-state/flatpak.log"; then
+    printf '%s\n' '[FAIL] A successful Spotify close triggered an unnecessary retry.' >&2
+    exit 1
+fi
+
+# If the fast retry also fails, preserve its status and show an actionable error.
 FAIL_DIR="$TMP_ROOT/fail"
 FAIL_SETUP="$FAIL_DIR/setup"
 mkdir -p "$FAIL_SETUP/bin" "$TMP_ROOT/fail-state"
 touch "$FAIL_SETUP/bin/spicetify"
 setup_case "$FAIL_DIR"
-export TEST_SETUP="$FAIL_SETUP"
-export TEST_STATE="$TMP_ROOT/fail-state"
-export TEST_FIRST_RUN_STATUS=42
-if PATH="$FAIL_DIR/bin:$PATH" TEST_SETUP="$FAIL_SETUP" TEST_STATE="$TEST_STATE" \
-    bash "$FAIL_DIR/launch.sh" >"$TMP_ROOT/fail.log" 2>&1; then
+if TEST_SETUP="$FAIL_SETUP" TEST_STATE="$TMP_ROOT/fail-state" \
+    TEST_FAIL_RUN_AT=1 TEST_FAIL_RUN_STATUS=42 \
+    TEST_FAIL_GPU_RUN_AT=2 TEST_FAIL_GPU_RUN_STATUS=43 \
+    PATH="$FAIL_DIR/bin:$PATH" bash "$FAIL_DIR/launch.sh" >"$TMP_ROOT/fail.log" 2>&1; then
     cat "$TMP_ROOT/fail.log"
-    printf '%s\n' '[FAIL] launch.sh unexpectedly succeeded after Spotify returned 42.' >&2
+    printf '%s\n' '[FAIL] launch.sh succeeded although both Spotify starts failed.' >&2
     exit 1
 fi
-grep -Fq 'Spotify exited with status 42 during first-run profile initialization' "$TMP_ROOT/fail.log"
+grep -Fq 'Spotify exited with status 43 during first-run profile initialization' "$TMP_ROOT/fail.log"
+[[ "$(cat "$TMP_ROOT/fail-state/flatpak-run-count")" == "2" ]]
 
-# If Spotify initializes successfully, launch.sh must retry configuration
-# and then perform the normal launch.
-OK_DIR="$TMP_ROOT/success"
-OK_SETUP="$OK_DIR/setup"
-mkdir -p "$OK_SETUP/bin" "$TMP_ROOT/success-state"
-touch "$OK_SETUP/bin/spicetify"
-setup_case "$OK_DIR"
-export TEST_SETUP="$OK_SETUP"
-export TEST_STATE="$TMP_ROOT/success-state"
-export TEST_FIRST_RUN_STATUS=0
-PATH="$OK_DIR/bin:$PATH" TEST_SETUP="$OK_SETUP" TEST_STATE="$TEST_STATE" \
-    bash "$OK_DIR/launch.sh" >"$TMP_ROOT/success.log" 2>&1 || {
-        cat "$TMP_ROOT/success.log"
-        printf '%s\n' '[FAIL] First-run initialization did not complete.' >&2
-        exit 1
-    }
-
-[[ "$(cat "$TEST_STATE/configure-count")" == "2" ]]
-[[ "$(cat "$TEST_STATE/flatpak-run-count")" == "2" ]]
-grep -Fq 'Launching Spotify 1.2.52.442.g01893f92' "$TMP_ROOT/success.log"
-
-printf '%s\n' '[PASS] First-run Flatpak failure is reported with a manual recovery command.'
-printf '%s\n' '[PASS] Successful profile initialization retries configuration and launches Spotify.'
+printf '%s\n' '[PASS] Fast first-run failure retries once with --disable-gpu and recovers.'
+printf '%s\n' '[PASS] A successful close is not retried, and a failed fallback reports its exit status.'
