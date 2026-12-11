@@ -14,7 +14,7 @@ setup_case() {
     cat > "$case_dir/scripts/common.sh" <<'COMMON'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-PROJECT_DIR="$(pwd -P)"
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 APP_ID="com.spotify.Client"
 TARGET_SPOTIFY_VERSION="1.2.52.442.g01893f92"
 SETUP_DIR="$TEST_SETUP"
