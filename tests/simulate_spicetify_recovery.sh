@@ -101,7 +101,7 @@ case "$command_name" in
                     *) printf 'Name: Spotify\nVersion: 1.2.52.442.g01893f92\n' ;;
                 esac
                 ;;
-            org.freedesktop.Platform.GL.default//24.08|org.freedesktop.Platform.GL.default//24.08extra)
+            runtime/org.freedesktop.Platform.GL.default/x86_64/24.08|runtime/org.freedesktop.Platform.GL.default/x86_64/24.08extra)
                 if [[ "$mode" == "commit" ]]; then
                     if [[ "$target" == *24.08extra ]]; then
                         printf 'simulated-extra-commit\n'
@@ -183,7 +183,11 @@ export SPOTIFY_SETUP_DIR="$SETUP_DIR"
 export PATH="$TMP_ROOT/bin:$PATH"
 
 printf '%s\n' '[SIM] 1. Existing pinned Spotify with missing spotify-legacy remote.'
-bash "$PROJECT_DIR/scripts/install_legacy_spotify.sh" > "$TMP_ROOT/install.log" 2>&1
+if ! bash "$PROJECT_DIR/scripts/install_legacy_spotify.sh" > "$TMP_ROOT/install.log" 2>&1; then
+    cat "$TMP_ROOT/install.log"
+    printf '%s\\n' '[FAIL] Initial pinned Spotify/remote repair step failed.' >&2
+    exit 1
+fi
 [[ -s "$SIM_STATE/remote-url" ]] || {
     cat "$TMP_ROOT/install.log"
     printf '%s\n' '[FAIL] Installer did not register the missing local Flatpak remote.' >&2
