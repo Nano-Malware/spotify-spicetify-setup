@@ -1,95 +1,62 @@
 # Troubleshooting
 
-## Pinned Spotify build
+## Single-file commands
+
+All installer, repair, profile recovery, Spicetify, Marketplace, diagnostic, and verification logic is embedded in `launch.sh`. There is no separate runtime scripts directory.
+
+```bash
+./launch.sh              # install/repair, configure, then launch
+./launch.sh --diagnose   # read-only system and storage report
+./launch.sh --verify     # check the project-owned installation
+```
+
+## Pinned compatibility combination
 
 The launcher installs this combination in the project-owned Flatpak user installation:
 
 - Spotify: `1.2.52.442.g01893f92`
 - Freedesktop runtime: `org.freedesktop.Platform/x86_64/24.08`
-- Mesa extensions: `org.freedesktop.Platform.GL.default//24.08` and `org.freedesktop.Platform.GL.default//24.08extra`, both pinned to Mesa `25.2.6`
+- Mesa GL and GL-extra: matching compatible Mesa 25.x deployments from the 24.08 branch
+- Spicetify CLI: `2.46.7`
+- Marketplace: `1.0.12`
 
-This is the combination previously reported to run smoothly on the older PC with Linux kernel 5.15 and AMD DRM 3.42. The 24.08 Mesa branch is selected instead of the newer 25.08 branch that delivered Mesa 26.2.x on the affected machine.
+The installer prefers an already installed compatible system Mesa pair, exporting it into the project-owned installation. Otherwise, it checks both exact fully qualified Flathub refs, installs them, and verifies that the deployed versions and commits match. Mesa 26.1 or newer is rejected for the older AMD DRM 3.42 target. System Flatpak apps and system Mesa are never modified.
 
-The historical Flatpak OSTree repository archive is built by GitHub Actions from the original Flathub packaging source. A single-file `.flatpak` bundle cannot carry the detached metadata this app needs for its Flatpak extra-data source. The repository archive retains that metadata. The proprietary Spotify payload is not hosted in this repository: Flatpak obtains it from the original Snapcraft URL and checks the SHA-256 recorded in the historical Flathub recipe.
+> **Security/support warning:** Freedesktop 24.08 reached end of life in September 2026 and no longer receives normal security updates. This project pins it for compatibility with older graphics hardware.
 
-> **Security/support warning:** Freedesktop 24.08 reached end of life in September 2026. It no longer receives normal security updates. This project intentionally pins it for compatibility with older graphics hardware; use a currently supported runtime instead when security maintenance is more important than reproducing this older graphics stack.
+## Storage and account data
 
-## Install or repair the pinned build
+- The setup directory is rechecked on every launch. Fresh installs fall back to home storage when the preferred location is not writable or has under 5 GiB free. Existing installations are kept in place instead of silently duplicated.
+- Spotify preferences, login/session data, and profile remain under `~/.var/app/com.spotify.Client`.
+- Before launching, the launcher checks the filesystem containing Spotify's profile. Below 512 MiB free, it removes only `~/.var/app/com.spotify.Client/cache/spotify` when Spotify is not running and the cache path is not a symlink. Preferences and other profile files are preserved.
+- Goinfre may be cleaned by campus policy. Keep the Git repository outside Goinfre.
 
-From the project directory:
+## Spicetify and Marketplace recovery
+
+The one-file launcher:
+
+- Installs or verifies the versioned Spicetify CLI archive after checking its pinned SHA-256 digest.
+- Sets the CLI's config/state directories under the selected setup directory.
+- Targets only the project-owned Spotify files and the existing home-directory preferences.
+- Disables the optional CLI update check.
+- Installs Marketplace only if its app files are missing and does not overwrite existing custom apps or themes.
+- Uses Spicetify's native first-run `backup apply --no-restart` command, then uses `apply --no-restart` for later changes.
+- Refuses to patch while Spotify is running.
+- Reinstalls only the pinned project-owned Spotify app if Spicetify reports that the app is damaged and cannot be backed up; the separate user profile remains untouched.
+
+If the pinned Spotify version has not yet been written to preferences, the launcher opens it once. Sign in if needed, close Spotify normally, and the same launcher run continues with Spicetify setup. A fast failed Spotify start gets one `--disable-gpu` retry; normal successful closes are not relaunched.
+
+## Flatpak checks
+
+The selected installation uses `FLATPAK_USER_DIR` from the saved setup path. You can inspect it manually with:
 
 ```bash
-bash ./scripts/install_legacy_spotify.sh
-```
-
-The script:
-
-1. Uses the `FLATPAK_USER_DIR` selected by `.setup-dir` (Goinfre by default).
-2. Installs Freedesktop 24.08 into that user installation. It checks the system Flatpak installation for the exact Mesa 25.2.6 GL and GL-extra commits, re-exports the installed system Mesa deployment files and metadata as temporary local Flatpak runtime bundles, then installs and pins the resulting commits in the project-owned user installation. It does not modify the system Flathub remote and refuses to use a newer Mesa build.
-3. Downloads the release repository archive and its checksum over HTTPS.
-4. Verifies the archive checksum and extracts the repository into the project-owned setup directory.
-5. Registers a project-specific per-user Flatpak remote and verifies that the app's extra-data metadata is present.
-6. Installs the app from that local repository and verifies the Spotify version, runtime, and origin.
-7. Masks the Spotify app and Mesa extension against automatic replacement.
-
-No administrator privileges are requested. The system-wide Spotify installation is not changed.
-
-If the repository archive release asset is not available yet, check the project's GitHub Actions page for the **Build historical Spotify 1.2.52.442 Flatpak** workflow. The installer must not fall back to the current Flathub Spotify version.
-
-## Verify the selected installation
-
-Always select the project-owned user installation:
-
-```bash
-export FLATPAK_USER_DIR="/goinfre/$USER/spotify-spicetify/flatpak"
+IFS= read -r SETUP_DIR < .setup-dir
+export FLATPAK_USER_DIR="$SETUP_DIR/flatpak"
 flatpak info --user com.spotify.Client
 flatpak info --user --show-origin com.spotify.Client
-flatpak info --user org.freedesktop.Platform//24.08
-flatpak info --user org.freedesktop.Platform.GL.default//24.08
+flatpak info --user --show-runtime com.spotify.Client
 flatpak --gl-drivers
 ```
 
-Expected Spotify version is `1.2.52.442.g01893f92`; expected runtime is `org.freedesktop.Platform/x86_64/24.08`. The 24.08 Mesa extension should be a Mesa 25.x build, not Mesa 26.1 or newer on an AMD DRM 3.42 kernel.
-
-## Useful launch details
-
-- The historical Flathub recipe requests X11 and PulseAudio. On an X11 desktop, this avoids the newer Wayland-enabled permission set from the current package.
-- `flatpak kill` does not accept `--user`. Use `flatpak ps` to identify the running instance, then pass its instance ID to `flatpak kill INSTANCE_ID`.
-- Spotify's profile remains under `~/.var/app/com.spotify.Client`. System and user Flatpak copies share this per-app profile path, so close one before testing the other.
-- `Failed to load module canberra-gtk-module` and the Ayatana app-indicator deprecation message are warnings; they do not alone prove Spotify failed to launch.
-- An AMD DRM warning stating that 3.54 is required indicates that an incompatible newer Mesa extension is active. Do not replace system Mesa or glibc to work around it.
-- Do not disable TLS verification or use `curl -k` when downloads fail. Investigate the campus CA/trust configuration instead.
-
-## Safe diagnostics
-
-```bash
-./scripts/diagnose.sh
-```
-
-The report displays app/runtime/graphics versions and storage information. It intentionally excludes Spotify preferences, credentials, cookies, tokens, and session data.
-
-
-## Automatic Spicetify and Marketplace setup
-
-The main `./launch.sh` entry point now also runs `scripts/configure_spicetify.sh` after the pinned Spotify app and Spicetify CLI are ready. It:
-
-- Sets Spicetify's config and state directories under the selected setup directory in Goinfre.
-- Points Spicetify at the project-owned Flatpak Spotify files and the existing `~/.var/app/com.spotify.Client/config/spotify/prefs` file.
-- Disables the optional Spicetify update check so ordinary launches do not make an extra GitHub API release request.
-- Installs Marketplace from its official release only when its app files are absent; it does not overwrite an existing Marketplace directory or other custom apps/themes.
-- Uses Spicetify's native first-run setup and applies the configured theme and Marketplace app when needed. The repository does not manage backup files.
-- Refuses to patch while Spotify is running. Close Spotify completely and rerun `./launch.sh`.
-- Stores an apply marker in the setup directory so unchanged configurations are not patched again on every launch.
-
-If Spotify has not yet written preferences for the pinned version, the launcher opens it once; sign in if needed and close it. The same `./launch.sh` invocation then continues with Spicetify setup and opens the patched Spotify.
-
-The Spicetify CLI may still print a remote CSS-map warning if GitHub rate-limits unauthenticated requests. It falls back to its bundled local CSS map. On Spotify 1.2.63 and older, the warning about not finding the V8 snapshot start marker is also documented by Spicetify as safe to ignore; preprocessing can still complete. A successful `Patching files` completion and `Spicetify and Marketplace are applied` message indicate the patch step completed.
-
-
-### Spicetify first-run behavior
-
-Spicetify requires its own built-in `backup` command before the first `apply`. This is an upstream CLI requirement, not a repository-managed backup feature. The launcher uses Spicetify's native `backup apply --no-restart` flow for the first patch and `apply --no-restart` for later configuration changes. The repository does not copy, migrate, validate, or delete Spicetify backup files. If Spicetify reports that Spotify is not backed up and cannot be backed up in its current state, the launcher restores the project-owned pinned Spotify app from the verified local Flatpak repository, preserving the separate `~/.var/app/com.spotify.Client` profile, then retries Spicetify's native first-run command.
-
-Before patching, the launcher checks that Spotify's preferences record the pinned app version. If the profile has not been initialized for this Spotify build, it opens Spotify once; after you close it, the launcher completes Spicetify setup and opens the patched app. This keeps the first-run workflow inside one `./launch.sh` invocation.
-
-The launcher leaves `SPICETIFY_STATE` unset and supplies the project-owned XDG directories to the CLI. Do not run a bare `spicetify backup apply` from the shell: that may use the system Spicetify configuration and target the system-wide Spotify installation instead of the Goinfre copy.
+Do not disable TLS verification or use `curl -k` if downloads fail. Investigate campus certificate/trust configuration instead. Do not replace system Mesa or glibc to work around an AMD DRM warning.
