@@ -1407,7 +1407,7 @@ main() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-    trap 'rc=$?; printf "[ERROR] %s:%s: command failed (exit %s): %s\n" "${BASH_SOURCE[0]}" "$LINENO" "$rc" "$BASH_COMMAND" >&2' ERR
+    trap 'printf "[ERROR] %s:%s: command failed (exit %s): %s\\n" "${BASH_SOURCE[0]}" "$LINENO" "$?" "$BASH_COMMAND" >&2' ERR
     trap cleanup_temp_dirs EXIT
     main "$@"
 fi
